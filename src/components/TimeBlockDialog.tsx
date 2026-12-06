@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { TaskDTO } from "@/types/cleo";
 import { useCleo } from "./CleoContext";
@@ -13,6 +13,17 @@ function addMinutesLocal(iso: string, minutes: number): string {
   return toLocalDateTimeInput(d);
 }
 
+function defaultWindow() {
+  const now = new Date();
+  const day = toLocalDateKey(now);
+  const startHour = Math.min(Math.max(now.getHours() + 1, 9), 22);
+  const endHour = Math.min(startHour + 1, 23);
+  return {
+    start: `${day}T${String(startHour).padStart(2, "0")}:00`,
+    end: `${day}T${String(endHour).padStart(2, "0")}:00`,
+  };
+}
+
 export function TimeBlockDialog({
   task,
   onClose,
@@ -21,13 +32,16 @@ export function TimeBlockDialog({
   onClose: () => void;
 }) {
   const { updateTask } = useCleo();
-  const today = toLocalDateKey(new Date());
-  const defaultStart = task?.startAt ?? `${today}T14:00`;
-  const defaultEnd = task?.dueAt ?? `${today}T15:00`;
-
-  const [start, setStart] = useState(defaultStart);
-  const [end, setEnd] = useState(defaultEnd);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!task) return;
+    const defaults = defaultWindow();
+    setStart(task.startAt || defaults.start);
+    setEnd(task.dueAt || defaults.end);
+  }, [task]);
 
   if (!task) return null;
 
@@ -97,7 +111,7 @@ export function TimeBlockDialog({
                 key={mins}
                 type="button"
                 onClick={() => {
-                  const base = start || `${today}T14:00`;
+                  const base = start || defaultWindow().start;
                   setStart(base);
                   setEnd(addMinutesLocal(base, mins));
                 }}

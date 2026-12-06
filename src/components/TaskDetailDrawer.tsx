@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useCleo } from "./CleoContext";
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, StatusIcon } from "./TaskBadges";
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, StatusIcon, getPriorityFlagClass } from "./TaskBadges";
 import { isTaskOverdue, toLocalDateKey, toLocalDateTimeInput } from "@/lib/cleo-logic";
 import type { TaskPriority, TaskStatus } from "@/types/cleo";
 
@@ -23,6 +23,20 @@ function addMinutesToLocalIso(iso: string, minutes: number): string {
   if (Number.isNaN(d.getTime())) return iso;
   d.setMinutes(d.getMinutes() + minutes);
   return toLocalDateTimeInput(d);
+}
+
+function getDefaultScheduleWindow(dayKeyOverride?: string): {
+  startAt: string;
+  dueAt: string;
+} {
+  const now = new Date();
+  const dayKey = dayKeyOverride ?? toLocalDateKey(now);
+  const startHour = Math.min(Math.max(now.getHours() + 1, 9), 22);
+  const endHour = Math.min(startHour + 1, 23);
+  return {
+    startAt: `${dayKey}T${String(startHour).padStart(2, "0")}:00`,
+    dueAt: `${dayKey}T${String(endHour).padStart(2, "0")}:00`,
+  };
 }
 
 export function TaskDetailDrawer() {
@@ -86,6 +100,18 @@ export function TaskDetailDrawer() {
     }
   }
 
+  function applyDefaultSchedule() {
+    if (!task) return;
+    const defaults = getDefaultScheduleWindow();
+    setStartAt(defaults.startAt);
+    setDueAt(defaults.dueAt);
+    void updateTask({
+      id: task.id,
+      startAt: defaults.startAt,
+      dueAt: defaults.dueAt,
+    });
+  }
+
   function applySchedulePreset(dayKey: string | null) {
     if (!task) return;
     if (!dayKey) {
@@ -100,10 +126,11 @@ export function TaskDetailDrawer() {
       });
       return;
     }
-    const existingStartTime = startAt.match(/T(\d{2}:\d{2})/)?.[1] ?? "10:00";
-    const existingEndTime = dueAt.match(/T(\d{2}:\d{2})/)?.[1] ?? "11:00";
-    const nextStart = `${dayKey}T${existingStartTime}`;
-    const nextDue = `${dayKey}T${existingEndTime}`;
+    const defaults = getDefaultScheduleWindow(dayKey);
+    const existingStartTime = startAt.match(/T(\d{2}:\d{2})/)?.[1];
+    const existingEndTime = dueAt.match(/T(\d{2}:\d{2})/)?.[1];
+    const nextStart = existingStartTime ? `${dayKey}T${existingStartTime}` : defaults.startAt;
+    const nextDue = existingEndTime ? `${dayKey}T${existingEndTime}` : defaults.dueAt;
     setStartAt(nextStart);
     setDueAt(nextDue);
     void updateTask({ id: task.id, startAt: nextStart, dueAt: nextDue });
@@ -187,7 +214,11 @@ export function TaskDetailDrawer() {
 
         <div className="flex items-center gap-1.5">
           <div className="relative flex items-center">
-            <Flag className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#9aa0ae]" />
+            <Flag
+              className={`pointer-events-none absolute left-2 h-3.5 w-3.5 ${getPriorityFlagClass(
+                task.priority
+              )}`}
+            />
             <select
               value={task.priority}
               onChange={(e) =>
@@ -343,13 +374,21 @@ export function TaskDetailDrawer() {
               <Clock className="h-3.5 w-3.5 text-indigo-400" />
               <span>Schedule</span>
             </div>
-            {(startAt || dueAt) && (
+            {startAt || dueAt ? (
               <button
                 type="button"
                 onClick={() => applySchedulePreset(null)}
                 className="text-[11px] text-[#656c7c] hover:text-red-400"
               >
                 Unschedule
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={applyDefaultSchedule}
+                className="rounded bg-[#5e6ad2]/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 hover:bg-[#5e6ad2]/25"
+              >
+                Schedule
               </button>
             )}
           </div>

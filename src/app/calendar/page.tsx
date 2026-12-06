@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Plus, X } from "lucide-react";
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  Plus,
+  X,
+} from "lucide-react";
 import { useCleo } from "@/components/CleoContext";
 import { extractDateKey, toLocalDateKey } from "@/lib/cleo-logic";
 import {
@@ -113,6 +121,7 @@ export default function CalendarPage() {
 
   const [viewMode, setViewMode] = useState<"day" | "week">("week");
   const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const [expandedDayKey, setExpandedDayKey] = useState<string | null>(null);
   const dragPayloadRef = useRef<DragPayload | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [newEventOpen, setNewEventOpen] = useState(false);
@@ -247,6 +256,12 @@ export default function CalendarPage() {
   }
 
   const gridTotalHeight = HOURS.length * HOUR_HEIGHT_PX;
+  const gridTemplateColumns =
+    viewMode === "week" && expandedDayKey && days.includes(expandedDayKey)
+      ? `64px ${days
+          .map((d) => (d === expandedDayKey ? "minmax(280px, 3fr)" : "minmax(80px, 0.7fr)"))
+          .join(" ")}`
+      : `64px repeat(${days.length}, minmax(0, 1fr))`;
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -406,30 +421,56 @@ export default function CalendarPage() {
             <div
               className="sticky top-0 z-20 grid border-b border-[#232632] bg-[#111318]"
               style={{
-                gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
+                gridTemplateColumns,
               }}
             >
               <div className="border-r border-[#232632] p-2 text-[11px] text-[#656c7c]">
                 Time
               </div>
-              {days.map((dayKey) => (
-                <div
-                  key={dayKey}
-                  className="border-r border-[#232632] px-3 py-2 text-xs font-medium text-[#eef0f4]"
-                >
-                  {new Date(`${dayKey}T12:00:00`).toLocaleDateString("en-US", {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </div>
-              ))}
+              {days.map((dayKey) => {
+                const isExpanded = viewMode === "week" && expandedDayKey === dayKey;
+                return (
+                  <button
+                    key={dayKey}
+                    type="button"
+                    onClick={() => {
+                      if (viewMode === "week") {
+                        setExpandedDayKey((cur) => (cur === dayKey ? null : dayKey));
+                      }
+                    }}
+                    title={
+                      viewMode === "week"
+                        ? isExpanded
+                          ? "Collapse day column"
+                          : "Expand day column"
+                        : undefined
+                    }
+                    className={`flex items-center justify-between border-r border-[#232632] px-3 py-2 text-left text-xs font-medium transition-colors ${
+                      viewMode === "week" ? "cursor-pointer hover:bg-[#191d2d]" : ""
+                    } ${isExpanded ? "bg-[#191d2d] text-indigo-300" : "text-[#eef0f4]"}`}
+                  >
+                    <span className="truncate">
+                      {new Date(`${dayKey}T12:00:00`).toLocaleDateString("en-US", {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </span>
+                    {viewMode === "week" &&
+                      (isExpanded ? (
+                        <Minimize2 className="h-3 w-3 shrink-0 text-indigo-300" />
+                      ) : (
+                        <Maximize2 className="h-3 w-3 shrink-0 text-[#656c7c]" />
+                      ))}
+                  </button>
+                );
+              })}
             </div>
 
             <div
               className="grid"
               style={{
-                gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
+                gridTemplateColumns,
               }}
             >
               <div className="border-r border-[#232632] bg-[#0b0c10]">
@@ -618,11 +659,8 @@ export default function CalendarPage() {
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 truncate font-medium text-[#eef0f4]">
-                              {item.kind === "task" && (
-                                <Clock className="h-3 w-3 shrink-0 text-indigo-300" />
-                              )}
-                              <span className="truncate">{item.title}</span>
+                            <span className="truncate font-medium text-[#eef0f4]">
+                              {item.title}
                             </span>
                             {item.kind === "task" && (
                               <button
