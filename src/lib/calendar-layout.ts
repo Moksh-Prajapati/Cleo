@@ -29,6 +29,24 @@ export function formatMinutesAsHHmm(totalMinutes: number): string {
 }
 
 /**
+ * Compute 15-minute snapped start minutes from cursor Y, column top, and grab offset
+ * so the dropped block aligns with the top edge of the translucent drag preview.
+ */
+export function computeSnappedDropMinutes(
+  clientY: number,
+  columnTop: number,
+  grabOffsetY: number,
+  durationMinutes = 60
+): number {
+  const previewTopPx = Math.max(0, clientY - columnTop - grabOffsetY);
+  const rawMinutes = CALENDAR_START_HOUR * 60 + (previewTopPx / HOUR_HEIGHT_PX) * 60;
+  const snapped = Math.round(rawMinutes / 15) * 15;
+  const minStart = CALENDAR_START_HOUR * 60;
+  const maxStart = Math.max(minStart, CALENDAR_END_HOUR * 60 - Math.max(15, durationMinutes));
+  return Math.max(minStart, Math.min(maxStart, snapped));
+}
+
+/**
  * Lay out time-grid items for a single day column with proportional top/height
  * and side-by-side columns when events overlap.
  */

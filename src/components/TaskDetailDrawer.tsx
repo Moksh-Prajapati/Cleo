@@ -15,19 +15,14 @@ import {
 } from "lucide-react";
 import { useCleo } from "./CleoContext";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, StatusIcon } from "./TaskBadges";
-import { isTaskOverdue, toLocalDateKey } from "@/lib/cleo-logic";
+import { isTaskOverdue, toLocalDateKey, toLocalDateTimeInput } from "@/lib/cleo-logic";
 import type { TaskPriority, TaskStatus } from "@/types/cleo";
 
 function addMinutesToLocalIso(iso: string, minutes: number): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   d.setMinutes(d.getMinutes() + minutes);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${y}-${m}-${day}T${hh}:${mm}`;
+  return toLocalDateTimeInput(d);
 }
 
 export function TaskDetailDrawer() {
@@ -50,8 +45,6 @@ export function TaskDetailDrawer() {
   const [description, setDescription] = useState("");
   const [startAt, setStartAt] = useState("");
   const [dueAt, setDueAt] = useState("");
-  const [scheduledStart, setScheduledStart] = useState("");
-  const [scheduledEnd, setScheduledEnd] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [tagList, setTagList] = useState<string[]>([]);
   const [showSchedulePopover, setShowSchedulePopover] = useState(false);
@@ -62,8 +55,6 @@ export function TaskDetailDrawer() {
     setDescription(task.description ?? "");
     setStartAt(task.startAt ?? "");
     setDueAt(task.dueAt ?? "");
-    setScheduledStart(task.scheduledStart ?? "");
-    setScheduledEnd(task.scheduledEnd ?? "");
     setTagList(task.tags.map((t) => t.name));
     setTagDraft("");
     setShowSchedulePopover(false);
@@ -100,8 +91,6 @@ export function TaskDetailDrawer() {
     if (!dayKey) {
       setStartAt("");
       setDueAt("");
-      setScheduledStart("");
-      setScheduledEnd("");
       void updateTask({
         id: task.id,
         startAt: null,
@@ -111,21 +100,25 @@ export function TaskDetailDrawer() {
       });
       return;
     }
-    const nextDue = `${dayKey}T18:00`;
+    const existingStartTime = startAt.match(/T(\d{2}:\d{2})/)?.[1] ?? "10:00";
+    const existingEndTime = dueAt.match(/T(\d{2}:\d{2})/)?.[1] ?? "11:00";
+    const nextStart = `${dayKey}T${existingStartTime}`;
+    const nextDue = `${dayKey}T${existingEndTime}`;
+    setStartAt(nextStart);
     setDueAt(nextDue);
-    void updateTask({ id: task.id, dueAt: nextDue });
+    void updateTask({ id: task.id, startAt: nextStart, dueAt: nextDue });
   }
 
   function applyDurationPreset(minutes: number) {
     if (!task) return;
-    const baseStart = scheduledStart || startAt || `${todayKey}T10:00`;
+    const baseStart = startAt || `${todayKey}T10:00`;
     const nextEnd = addMinutesToLocalIso(baseStart, minutes);
-    setScheduledStart(baseStart);
-    setScheduledEnd(nextEnd);
+    setStartAt(baseStart);
+    setDueAt(nextEnd);
     void updateTask({
       id: task.id,
-      scheduledStart: baseStart,
-      scheduledEnd: nextEnd,
+      startAt: baseStart,
+      dueAt: nextEnd,
     });
   }
 
@@ -143,8 +136,10 @@ export function TaskDetailDrawer() {
     setTagDraft("");
   }
 
-  const headerDateLabel = task.scheduledStart
-    ? task.scheduledStart.replace("T", " ")
+  const headerDateLabel = task.startAt
+    ? `${task.startAt.replace("T", " ")}${
+        task.dueAt ? ` → ${task.dueAt.slice(11, 16) || task.dueAt}` : ""
+      }`
     : task.dueAt
     ? task.dueAt.replace("T", " ")
     : "No date";
@@ -158,7 +153,6 @@ export function TaskDetailDrawer() {
 
   return (
     <aside className="flex h-full w-full max-w-[420px] shrink-0 flex-col border-l border-[#232632] bg-[#111318]">
-      {/* TickTick-inspired top header */}
       <div className="flex items-center justify-between border-b border-[#232632] px-4 py-3">
         <div className="flex items-center gap-2.5">
           <button
@@ -181,7 +175,7 @@ export function TaskDetailDrawer() {
             className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
               overdue
                 ? "bg-red-500/15 text-red-400 hover:bg-red-500/20"
-                : task.scheduledStart || task.dueAt
+                : task.startAt || task.dueAt
                 ? "bg-[#5e6ad2]/15 text-indigo-300 hover:bg-[#5e6ad2]/25"
                 : "bg-[#1a1d27] text-[#9aa0ae] hover:text-[#eef0f4]"
             }`}
@@ -224,9 +218,8 @@ export function TaskDetailDrawer() {
         </div>
       </div>
 
-      {/* Quick Date & Duration Strip */}
       {showSchedulePopover && (
-        <div className="border-b border-[#232632] bg-[#141720] px-4 py-3 space-y-2.5">
+        <div className="space-y-2.5 border-b border-[#232632] bg-[#141720] px-4 py-3">
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -258,7 +251,7 @@ export function TaskDetailDrawer() {
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#9aa0ae]">
-            <span>Block Duration:</span>
+            <span>Duration:</span>
             {[30, 60, 90, 120].map((mins) => (
               <button
                 key={mins}
@@ -273,7 +266,6 @@ export function TaskDetailDrawer() {
         </div>
       )}
 
-      {/* Main Editable Body */}
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
         <div>
           <input
@@ -300,7 +292,6 @@ export function TaskDetailDrawer() {
           />
         </div>
 
-        {/* Status & Project */}
         <div className="grid grid-cols-2 gap-3 border-t border-[#1e212b] pt-4">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[#656c7c]">
@@ -345,11 +336,22 @@ export function TaskDetailDrawer() {
           </div>
         </div>
 
-        {/* Schedule & Dates */}
+        {/* Unified Schedule (automatically reflects on Calendar) */}
         <div className="space-y-3 border-t border-[#1e212b] pt-4">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[#9aa0ae]">
-            <Clock className="h-3.5 w-3.5 text-indigo-400" />
-            <span>Schedule & Time-Blocking</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#9aa0ae]">
+              <Clock className="h-3.5 w-3.5 text-indigo-400" />
+              <span>Schedule</span>
+            </div>
+            {(startAt || dueAt) && (
+              <button
+                type="button"
+                onClick={() => applySchedulePreset(null)}
+                className="text-[11px] text-[#656c7c] hover:text-red-400"
+              >
+                Unschedule
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
@@ -369,7 +371,7 @@ export function TaskDetailDrawer() {
 
             <div>
               <label className="mb-1 block text-[11px] text-[#656c7c]">
-                Completion / Due Time
+                Completion / End Time
               </label>
               <input
                 type="datetime-local"
@@ -383,42 +385,22 @@ export function TaskDetailDrawer() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] text-[#656c7c]">
-                  Calendar Block Start
-                </label>
-                <input
-                  type="datetime-local"
-                  value={scheduledStart}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setScheduledStart(val);
-                    void updateTask({ id: task.id, scheduledStart: val || null });
-                  }}
-                  className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2 py-1.5 text-[11px] text-[#eef0f4]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-[#656c7c]">
-                  Calendar Block End
-                </label>
-                <input
-                  type="datetime-local"
-                  value={scheduledEnd}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setScheduledEnd(val);
-                    void updateTask({ id: task.id, scheduledEnd: val || null });
-                  }}
-                  className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2 py-1.5 text-[11px] text-[#eef0f4]"
-                />
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#656c7c]">
+              <span>Quick duration:</span>
+              {[30, 60, 90, 120].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => applyDurationPreset(mins)}
+                  className="rounded border border-[#232632] bg-[#0e1016] px-2 py-0.5 text-[11px] text-[#9aa0ae] hover:border-[#5e6ad2] hover:text-[#eef0f4]"
+                >
+                  {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
-        {/* Tags */}
         <div className="space-y-2.5 border-t border-[#1e212b] pt-4">
           <div className="flex items-center gap-1.5 text-xs font-medium text-[#9aa0ae]">
             <Hash className="h-3.5 w-3.5 text-pink-400" />
@@ -485,7 +467,6 @@ export function TaskDetailDrawer() {
         </div>
       </div>
 
-      {/* TickTick-inspired bottom footer */}
       <div className="flex items-center justify-between border-t border-[#232632] px-4 py-2.5 text-xs text-[#9aa0ae]">
         {task.projectSlug && task.projectName ? (
           <Link

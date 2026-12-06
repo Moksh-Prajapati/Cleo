@@ -6,7 +6,11 @@ import {
   isTaskInTodayMain,
   isTaskOverdue,
 } from "./cleo-logic";
-import { HOUR_HEIGHT_PX, layoutDayItems } from "./calendar-layout";
+import {
+  HOUR_HEIGHT_PX,
+  computeSnappedDropMinutes,
+  layoutDayItems,
+} from "./calendar-layout";
 import type { TaskDTO } from "@/types/cleo";
 
 function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
@@ -89,5 +93,13 @@ describe("cleo-logic", () => {
     expect(laid[0].heightPx).toBe(3.25 * HOUR_HEIGHT_PX);
     expect(laid[0].totalColumns).toBe(2);
     expect(laid[1].column).toBe(1);
+  });
+
+  it("aligns dropped block to translucent preview top edge using grabOffsetY", () => {
+    // Column starts at y=100; 10:30 is 4.5 hours from 06:00 = 288px below column top.
+    // If cursor is at 100 + 288 + 48 (grabbed 48px down inside the block),
+    // top edge corresponds to 10:30 (630 mins), not cursor's 11:15.
+    const snapped = computeSnappedDropMinutes(100 + 288 + 48, 100, 48, 60);
+    expect(snapped).toBe(10 * 60 + 30);
   });
 });

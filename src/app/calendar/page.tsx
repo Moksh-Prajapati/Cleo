@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Plus, X } from "lucide-react";
 import { useCleo } from "@/components/CleoContext";
 import { extractDateKey, toLocalDateKey } from "@/lib/cleo-logic";
@@ -8,6 +8,7 @@ import {
   CALENDAR_END_HOUR,
   CALENDAR_START_HOUR,
   HOUR_HEIGHT_PX,
+  computeSnappedDropMinutes,
   formatMinutesAsHHmm,
   layoutDayItems,
   parseMinutesOfDay,
@@ -40,6 +41,64 @@ type GridItem =
       endAt: string;
     };
 
+interface DragPayload {
+  kind: "task" | "event";
+  id: string;
+  title: string;
+  durationMinutes: number;
+  grabOffsetY: number;
+}
+
+interface DropPreview {
+  dayKey: string;
+  startMinutes: number;
+  durationMinutes: number;
+  title: string;
+}
+
+function getTaskDurationMinutes(task: TaskDTO): number {
+  const s = parseMinutesOfDay(task.startAt);
+  const e = parseMinutesOfDay(task.dueAt);
+  if (s !== null && e !== null && e > s) {
+    return Math.max(15, e - s);
+  }
+  return 60;
+}
+
+function getTaskCalendarSpan(task: TaskDTO): {
+  dayKey: string;
+  startAt: string;
+  endAt: string;
+} | null {
+  const startDay = extractDateKey(task.startAt);
+  const dueDay = extractDateKey(task.dueAt);
+
+  if (task.startAt && startDay) {
+    const startMins = parseMinutesOfDay(task.startAt) ?? 9 * 60;
+    const dueMins =
+      task.dueAt && dueDay === startDay ? parseMinutesOfDay(task.dueAt) : null;
+    const endMins =
+      dueMins !== null && dueMins > startMins ? dueMins : Math.min(23 * 60 + 59, startMins + 60);
+    return {
+      dayKey: startDay,
+      startAt: `${startDay}T${formatMinutesAsHHmm(startMins)}`,
+      endAt: `${startDay}T${formatMinutesAsHHmm(endMins)}`,
+    };
+  }
+
+  if (task.dueAt && dueDay) {
+    const endMins = parseMinutesOfDay(task.dueAt) ?? 18 * 60;
+    const startMins = Math.max(CALENDAR_START_HOUR * 60, endMins - 30);
+    return {
+      dayKey: dueDay,
+      startAt: `${dueDay}T${formatMinutesAsHHmm(startMins)}`,
+      endAt: `${dueDay}T${formatMinutesAsHHmm(Math.max(startMins + 15, endMins))}`,
+    };
+  }
+
+  return null;
+}
+
 export default function CalendarPage() {
   const {
     tasks,
@@ -54,7 +113,8 @@ export default function CalendarPage() {
 
   const [viewMode, setViewMode] = useState<"day" | "week">("week");
   const [anchorDate, setAnchorDate] = useState(() => new Date());
-  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const dragPayloadRef = useRef<DragPayload | null>(null);
+  const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [newEventOpen, setNewEventOpen] = useState(false);
   const [evtTitle, setEvtTitle] = useState("");
   const [evtSourceId, setEvtSourceId] = useState("src-classes");
@@ -80,7 +140,7 @@ export default function CalendarPage() {
     [calendarSources]
   );
 
-  const timeBlocksVisible = useMemo(() => {
+  const scheduledTasksVisible = useMemo(() => {
     const tb = calendarSources.find((s) => s.category === "time_blocks");
     return tb ? tb.isVisible : true;
   }, [calendarSources]);
@@ -90,10 +150,10 @@ export default function CalendarPage() {
     [tasks]
   );
 
-  const timeBlockedTasks = useMemo(
-    () => (timeBlocksVisible ? tasks.filter((t) => Boolean(t.scheduledStart)) : []),
-    [tasks, timeBlocksVisible]
-  );
+  const scheduledTasks = useMemo(() => {
+    if (!scheduledTasksVisible) return [];
+    return tasks.filter((t) => t.status !== "canceled" && Boolean(t.startAt || t.dueAt));
+  }, [tasks, scheduledTasksVisible]);
 
   const visibleEvents = useMemo(
     () => calendarEvents.filter((e) => visibleSourceIds.has(e.sourceId)),
@@ -106,26 +166,42 @@ export default function CalendarPage() {
     setAnchorDate(next);
   }
 
-  async function scheduleTaskAtMinutes(taskId: string, dayKey: string, startMin: number) {
+  async function scheduleTaskAtMinutes(
+    taskId: string,
+    dayKey: string,
+    startMin: number,
+    durationMin?: number
+  ) {
     const existing = tasks.find((t) => t.id === taskId);
-    const prevStart = parseMinutesOfDay(existing?.scheduledStart);
-    const prevEnd = parseMinutesOfDay(existing?.scheduledEnd);
-    const duration =
-      prevStart !== null && prevEnd !== null && prevEnd > prevStart
-        ? prevEnd - prevStart
-        : 60;
-
-    const clampedStart = Math.max(
-      CALENDAR_START_HOUR * 60,
-      Math.min(CALENDAR_END_HOUR * 60 - 15, startMin)
-    );
-    const clampedEnd = Math.min(CALENDAR_END_HOUR * 60, clampedStart + duration);
+    const duration = durationMin ?? (existing ? getTaskDurationMinutes(existing) : 60);
+    const endMin = Math.min(CALENDAR_END_HOUR * 60, startMin + duration);
 
     await updateTask({
       id: taskId,
-      scheduledStart: `${dayKey}T${formatMinutesAsHHmm(clampedStart)}`,
-      scheduledEnd: `${dayKey}T${formatMinutesAsHHmm(clampedEnd)}`,
+      startAt: `${dayKey}T${formatMinutesAsHHmm(startMin)}`,
+      dueAt: `${dayKey}T${formatMinutesAsHHmm(endMin)}`,
     });
+  }
+
+  async function rescheduleEventAtMinutes(
+    eventId: string,
+    dayKey: string,
+    startMin: number,
+    durationMin: number
+  ) {
+    const endMin = Math.min(CALENDAR_END_HOUR * 60, startMin + durationMin);
+    const res = await fetch("/api/calendar/events", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: eventId,
+        startAt: `${dayKey}T${formatMinutesAsHHmm(startMin)}`,
+        endAt: `${dayKey}T${formatMinutesAsHHmm(endMin)}`,
+      }),
+    });
+    if (res.ok) {
+      await refreshAll();
+    }
   }
 
   async function handleCreateEvent(e: React.FormEvent) {
@@ -146,6 +222,28 @@ export default function CalendarPage() {
       setNewEventOpen(false);
       await refreshAll();
     }
+  }
+
+  function startDrag(
+    e: React.DragEvent<HTMLElement>,
+    payload: Omit<DragPayload, "grabOffsetY">,
+    fromSidebar = false
+  ) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rawOffset = e.clientY - rect.top;
+    // Sidebar cards are compact; anchor near top-center so preview aligns cleanly.
+    const grabOffsetY = fromSidebar
+      ? Math.max(0, Math.min(24, rawOffset))
+      : Math.max(0, Math.min(rect.height, rawOffset));
+
+    dragPayloadRef.current = { ...payload, grabOffsetY };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", payload.id);
+  }
+
+  function endDrag() {
+    dragPayloadRef.current = null;
+    setDropPreview(null);
   }
 
   const gridTotalHeight = HOURS.length * HOUR_HEIGHT_PX;
@@ -204,8 +302,19 @@ export default function CalendarPage() {
                 key={task.id}
                 draggable
                 onClick={() => openTaskDetail(task.id)}
-                onDragStart={() => setDraggedTaskId(task.id)}
-                onDragEnd={() => setDraggedTaskId(null)}
+                onDragStart={(e) =>
+                  startDrag(
+                    e,
+                    {
+                      kind: "task",
+                      id: task.id,
+                      title: task.title,
+                      durationMinutes: getTaskDurationMinutes(task),
+                    },
+                    true
+                  )
+                }
+                onDragEnd={endDrag}
                 className={`cursor-pointer rounded-lg border p-2.5 text-xs transition-colors ${
                   selectedTaskId === task.id
                     ? "border-[#5e6ad2] bg-[#191d2d]"
@@ -215,9 +324,11 @@ export default function CalendarPage() {
                 <div className="font-medium text-[#eef0f4]">{task.title}</div>
                 <div className="mt-1 flex items-center justify-between text-[10px] text-[#656c7c]">
                   <span>
-                    {task.scheduledStart
-                      ? `${task.scheduledStart.replace("T", " ")}`
-                      : "Drag onto a slot"}
+                    {task.startAt
+                      ? task.startAt.replace("T", " ")
+                      : task.dueAt
+                      ? `Due ${task.dueAt.replace("T", " ")}`
+                      : "Drag onto calendar"}
                   </span>
                   <button
                     type="button"
@@ -241,9 +352,7 @@ export default function CalendarPage() {
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232632] px-6 py-3.5">
           <div className="flex items-center gap-3">
             <CalendarIcon className="h-5 w-5 text-indigo-400" />
-            <h1 className="text-lg font-semibold tracking-tight">
-              Calendar & Time-Blocking
-            </h1>
+            <h1 className="text-lg font-semibold tracking-tight">Calendar</h1>
           </div>
 
           <div className="flex items-center gap-2">
@@ -294,7 +403,6 @@ export default function CalendarPage() {
 
         <div className="flex-1 overflow-auto">
           <div className="min-w-[680px]">
-            {/* Sticky Day Header Row */}
             <div
               className="sticky top-0 z-20 grid border-b border-[#232632] bg-[#111318]"
               style={{
@@ -318,14 +426,12 @@ export default function CalendarPage() {
               ))}
             </div>
 
-            {/* Proportional Time Grid */}
             <div
               className="grid"
               style={{
                 gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
               }}
             >
-              {/* Timestamp gutter */}
               <div className="border-r border-[#232632] bg-[#0b0c10]">
                 {HOURS.map((hour) => (
                   <div
@@ -338,63 +444,106 @@ export default function CalendarPage() {
                 ))}
               </div>
 
-              {/* Day Columns with Proportional Overlapping Blocks */}
               {days.map((dayKey) => {
-                const dayItems: GridItem[] = [
-                  ...visibleEvents
-                    .filter((e) => extractDateKey(e.startAt) === dayKey)
-                    .map((e) => ({
-                      kind: "event" as const,
+                const taskItems: GridItem[] = [];
+                for (const t of scheduledTasks) {
+                  const span = getTaskCalendarSpan(t);
+                  if (!span || span.dayKey !== dayKey) continue;
+                  const sMin = parseMinutesOfDay(span.startAt) ?? 9 * 60;
+                  const eMin = parseMinutesOfDay(span.endAt) ?? sMin + 60;
+                  taskItems.push({
+                    kind: "task",
+                    id: t.id,
+                    task: t,
+                    title: t.title,
+                    subtitle: `${formatMinutesAsHHmm(sMin)} – ${formatMinutesAsHHmm(eMin)}`,
+                    color: t.projectColor ?? "#5e6ad2",
+                    startAt: span.startAt,
+                    endAt: span.endAt,
+                  });
+                }
+
+                const eventItems: GridItem[] = visibleEvents
+                  .filter((e) => extractDateKey(e.startAt) === dayKey)
+                  .map((e) => {
+                    const sMin = parseMinutesOfDay(e.startAt) ?? 9 * 60;
+                    const eMin = parseMinutesOfDay(e.endAt) ?? sMin + 60;
+                    return {
+                      kind: "event",
                       id: e.id,
                       title: e.title,
-                      subtitle: e.sourceName ?? "Event",
+                      subtitle: `${e.sourceName ?? "Event"} · ${formatMinutesAsHHmm(
+                        sMin
+                      )} – ${formatMinutesAsHHmm(eMin)}`,
                       color: e.sourceColor ?? "#10b981",
                       startAt: e.startAt,
                       endAt: e.endAt,
-                    })),
-                  ...timeBlockedTasks
-                    .filter((t) => extractDateKey(t.scheduledStart) === dayKey)
-                    .map((t) => {
-                      const startAt = t.scheduledStart!;
-                      const startMins = parseMinutesOfDay(startAt) ?? 9 * 60;
-                      const endAt =
-                        t.scheduledEnd ??
-                        `${dayKey}T${formatMinutesAsHHmm(startMins + 60)}`;
-                      return {
-                        kind: "task" as const,
-                        id: t.id,
-                        task: t,
-                        title: t.title,
-                        subtitle: `${formatMinutesAsHHmm(startMins)} – ${formatMinutesAsHHmm(
-                          parseMinutesOfDay(endAt) ?? startMins + 60
-                        )}`,
-                        color: t.projectColor ?? "#5e6ad2",
-                        startAt,
-                        endAt,
-                      };
-                    }),
-                ];
+                    };
+                  });
 
-                const laidOut = layoutDayItems(dayItems);
+                const laidOut = layoutDayItems([...eventItems, ...taskItems]);
+                const columnPreview =
+                  dropPreview && dropPreview.dayKey === dayKey ? dropPreview : null;
 
                 return (
                   <div
                     key={dayKey}
                     style={{ height: gridTotalHeight }}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      if (!draggedTaskId) return;
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      const payload = dragPayloadRef.current;
+                      if (!payload) return;
                       const rect = e.currentTarget.getBoundingClientRect();
-                      const offsetY = Math.max(0, e.clientY - rect.top);
-                      const rawMinutes =
-                        CALENDAR_START_HOUR * 60 + (offsetY / HOUR_HEIGHT_PX) * 60;
-                      const snapped = Math.round(rawMinutes / 15) * 15;
-                      void scheduleTaskAtMinutes(draggedTaskId, dayKey, snapped);
-                      setDraggedTaskId(null);
+                      const startMin = computeSnappedDropMinutes(
+                        e.clientY,
+                        rect.top,
+                        payload.grabOffsetY,
+                        payload.durationMinutes
+                      );
+                      setDropPreview((prev) =>
+                        prev &&
+                        prev.dayKey === dayKey &&
+                        prev.startMinutes === startMin &&
+                        prev.durationMinutes === payload.durationMinutes
+                          ? prev
+                          : {
+                              dayKey,
+                              startMinutes: startMin,
+                              durationMinutes: payload.durationMinutes,
+                              title: payload.title,
+                            }
+                      );
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const payload = dragPayloadRef.current;
+                      if (!payload) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const startMin = computeSnappedDropMinutes(
+                        e.clientY,
+                        rect.top,
+                        payload.grabOffsetY,
+                        payload.durationMinutes
+                      );
+                      if (payload.kind === "task") {
+                        void scheduleTaskAtMinutes(
+                          payload.id,
+                          dayKey,
+                          startMin,
+                          payload.durationMinutes
+                        );
+                      } else {
+                        void rescheduleEventAtMinutes(
+                          payload.id,
+                          dayKey,
+                          startMin,
+                          payload.durationMinutes
+                        );
+                      }
+                      endDrag();
                     }}
                     className="relative border-r border-[#1c1f29]"
                   >
-                    {/* Background hour & half-hour lines */}
                     {HOURS.map((hour) => (
                       <div
                         key={hour}
@@ -405,20 +554,52 @@ export default function CalendarPage() {
                       </div>
                     ))}
 
-                    {/* Overlapping proportional blocks */}
+                    {columnPreview && (
+                      <div
+                        style={{
+                          top:
+                            ((columnPreview.startMinutes - CALENDAR_START_HOUR * 60) /
+                              60) *
+                              HOUR_HEIGHT_PX +
+                            1,
+                          height:
+                            Math.max(
+                              (columnPreview.durationMinutes / 60) * HOUR_HEIGHT_PX,
+                              22
+                            ) - 2,
+                        }}
+                        className="pointer-events-none absolute left-1 right-1 z-30 rounded-md border border-dashed border-indigo-400 bg-indigo-500/20 px-2 py-1 text-[11px] text-indigo-200"
+                      >
+                        <div className="truncate font-medium">{columnPreview.title}</div>
+                        <div className="text-[10px]">
+                          {formatMinutesAsHHmm(columnPreview.startMinutes)} –{" "}
+                          {formatMinutesAsHHmm(
+                            columnPreview.startMinutes + columnPreview.durationMinutes
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     {laidOut.map((pos) => {
                       const { item, topPx, heightPx, column, totalColumns } = pos;
                       const widthPct = 100 / totalColumns;
                       const leftPct = column * widthPct;
                       const isSelected = item.kind === "task" && selectedTaskId === item.id;
+                      const durationMins = Math.max(15, pos.endMinutes - pos.startMinutes);
 
                       return (
                         <div
                           key={`${item.kind}-${item.id}`}
-                          draggable={item.kind === "task"}
-                          onDragStart={() => {
-                            if (item.kind === "task") setDraggedTaskId(item.id);
-                          }}
+                          draggable
+                          onDragStart={(e) =>
+                            startDrag(e, {
+                              kind: item.kind,
+                              id: item.id,
+                              title: item.title,
+                              durationMinutes: durationMins,
+                            })
+                          }
+                          onDragEnd={endDrag}
                           onClick={() => {
                             if (item.kind === "task") openTaskDetail(item.id);
                           }}
@@ -430,9 +611,7 @@ export default function CalendarPage() {
                             backgroundColor: `${item.color}28`,
                             borderLeft: `3px solid ${item.color}`,
                           }}
-                          className={`absolute z-10 overflow-hidden rounded-md border px-2 py-1 text-[11px] shadow-xs transition-all ${
-                            item.kind === "task" ? "cursor-pointer" : ""
-                          } ${
+                          className={`absolute z-10 cursor-grab overflow-hidden rounded-md border px-2 py-1 text-[11px] shadow-xs transition-colors active:cursor-grabbing ${
                             isSelected
                               ? "border-indigo-300 ring-1 ring-indigo-400"
                               : "border-white/10 hover:border-white/25"
@@ -452,11 +631,13 @@ export default function CalendarPage() {
                                   e.stopPropagation();
                                   void updateTask({
                                     id: item.id,
+                                    startAt: null,
+                                    dueAt: null,
                                     scheduledStart: null,
                                     scheduledEnd: null,
                                   });
                                 }}
-                                title="Unschedule block"
+                                title="Unschedule task"
                                 className="shrink-0 text-[#9aa0ae] hover:text-white"
                               >
                                 ×

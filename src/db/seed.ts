@@ -32,7 +32,7 @@ export function seedInitialData(sqlite: Database.Database) {
     INSERT INTO calendar_sources (id, name, category, provider, color, is_visible, external_calendar_id)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  insertSource.run("src-timeblocks", "Time Blocks", "time_blocks", "local", "#5e6ad2", 1, null);
+  insertSource.run("src-timeblocks", "Scheduled Tasks", "time_blocks", "local", "#5e6ad2", 1, null);
   insertSource.run("src-classes", "CS Classes & Labs", "classes", "local", "#10b981", 1, null);
   insertSource.run("src-personal", "Personal", "personal", "local", "#f59e0b", 1, null);
   insertSource.run("src-holidays", "Holidays", "holidays", "local", "#ef4444", 1, null);
@@ -117,9 +117,9 @@ export function seedInitialData(sqlite: Database.Database) {
     "in_progress",
     "high",
     `${today}T14:00`,
-    `${today}T18:00`,
-    `${today}T14:00`,
     `${today}T15:30`,
+    null,
+    null,
     null,
     nowIso,
     nowIso
@@ -162,9 +162,9 @@ export function seedInitialData(sqlite: Database.Database) {
     "todo",
     "medium",
     `${tomorrow}T16:00`,
-    `${tomorrow}T18:00`,
-    `${tomorrow}T16:00`,
     `${tomorrow}T17:30`,
+    null,
+    null,
     null,
     nowIso,
     nowIso

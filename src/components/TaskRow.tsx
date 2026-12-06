@@ -108,18 +108,13 @@ export function TaskRow({
           ))}
         </div>
 
-        {(task.startAt || task.dueAt || task.scheduledStart) && (
+        {(task.startAt || task.dueAt) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#656c7c]">
             {task.startAt && <span>Start: {formatShortTime(task.startAt)}</span>}
             {task.dueAt && (
               <span className={overdue ? "font-medium text-red-400" : ""}>
                 {overdue ? "Overdue: " : "Due: "}
                 {formatShortTime(task.dueAt)}
-              </span>
-            )}
-            {task.scheduledStart && (
-              <span className="text-indigo-400">
-                Block: {formatShortTime(task.scheduledStart)}
               </span>
             )}
           </div>
@@ -136,7 +131,7 @@ export function TaskRow({
               e.stopPropagation();
               onQuickSchedule(task);
             }}
-            title="Time-block on Calendar"
+            title="Schedule on Calendar"
             className="rounded p-1 text-[#656c7c] opacity-0 transition-opacity hover:bg-[#1d2029] hover:text-indigo-400 group-hover:opacity-100"
           >
             <CalendarClock className="h-3.5 w-3.5" />

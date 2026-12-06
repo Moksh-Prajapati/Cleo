@@ -4,7 +4,14 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import type { TaskDTO } from "@/types/cleo";
 import { useCleo } from "./CleoContext";
-import { toLocalDateKey } from "@/lib/cleo-logic";
+import { toLocalDateKey, toLocalDateTimeInput } from "@/lib/cleo-logic";
+
+function addMinutesLocal(iso: string, minutes: number): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setMinutes(d.getMinutes() + minutes);
+  return toLocalDateTimeInput(d);
+}
 
 export function TimeBlockDialog({
   task,
@@ -15,8 +22,8 @@ export function TimeBlockDialog({
 }) {
   const { updateTask } = useCleo();
   const today = toLocalDateKey(new Date());
-  const defaultStart = task?.scheduledStart ?? `${today}T14:00`;
-  const defaultEnd = task?.scheduledEnd ?? `${today}T15:00`;
+  const defaultStart = task?.startAt ?? `${today}T14:00`;
+  const defaultEnd = task?.dueAt ?? `${today}T15:00`;
 
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);
@@ -31,8 +38,8 @@ export function TimeBlockDialog({
     try {
       await updateTask({
         id: task.id,
-        scheduledStart: start || null,
-        scheduledEnd: end || null,
+        startAt: start || null,
+        dueAt: end || null,
       });
       onClose();
     } finally {
@@ -50,7 +57,7 @@ export function TimeBlockDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-medium text-[#eef0f4]">Time-Block on Calendar</h3>
+          <h3 className="text-sm font-medium text-[#eef0f4]">Schedule Task</h3>
           <button
             onClick={onClose}
             className="rounded p-1 text-[#656c7c] hover:bg-[#1d2029] hover:text-[#eef0f4]"
@@ -62,7 +69,7 @@ export function TimeBlockDialog({
 
         <form onSubmit={handleSave} className="space-y-3">
           <div>
-            <label className="mb-1 block text-[11px] text-[#656c7c]">Block Start</label>
+            <label className="mb-1 block text-[11px] text-[#656c7c]">Start Time</label>
             <input
               type="datetime-local"
               value={start}
@@ -72,7 +79,9 @@ export function TimeBlockDialog({
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] text-[#656c7c]">Block End</label>
+            <label className="mb-1 block text-[11px] text-[#656c7c]">
+              Completion / End Time
+            </label>
             <input
               type="datetime-local"
               value={end}
@@ -80,6 +89,23 @@ export function TimeBlockDialog({
               required
               className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-3 py-1.5 text-xs text-[#eef0f4]"
             />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#656c7c]">
+            <span>Duration:</span>
+            {[30, 60, 90, 120].map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => {
+                  const base = start || `${today}T14:00`;
+                  setStart(base);
+                  setEnd(addMinutesLocal(base, mins));
+                }}
+                className="rounded border border-[#232632] bg-[#0e1016] px-2 py-0.5 text-[11px] text-[#9aa0ae] hover:border-[#5e6ad2] hover:text-[#eef0f4]"
+              >
+                {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+              </button>
+            ))}
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -94,7 +120,7 @@ export function TimeBlockDialog({
               disabled={saving}
               className="rounded-md bg-[#5e6ad2] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#6e7ae2]"
             >
-              {saving ? "Saving..." : "Save Time Block"}
+              {saving ? "Saving..." : "Save Schedule"}
             </button>
           </div>
         </form>

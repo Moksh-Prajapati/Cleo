@@ -110,6 +110,20 @@ export function ensureDbInitialized() {
     );
   `);
 
+  sqlite.exec(`
+    UPDATE tasks
+    SET
+      start_at = COALESCE(start_at, scheduled_start),
+      due_at = COALESCE(due_at, scheduled_end),
+      scheduled_start = NULL,
+      scheduled_end = NULL
+    WHERE scheduled_start IS NOT NULL OR scheduled_end IS NOT NULL;
+
+    UPDATE calendar_sources
+    SET name = 'Scheduled Tasks'
+    WHERE id = 'src-timeblocks' AND name = 'Time Blocks';
+  `);
+
   globalForDb.__cleoInitialized = true;
   seedInitialData(sqlite);
 }

@@ -32,9 +32,9 @@ export function getTaskScheduleDayKey(
   task: Pick<TaskDTO, "startAt" | "dueAt" | "scheduledStart">
 ): string | null {
   return (
-    extractDateKey(task.scheduledStart) ||
+    extractDateKey(task.startAt) ||
     extractDateKey(task.dueAt) ||
-    extractDateKey(task.startAt)
+    extractDateKey(task.scheduledStart)
   );
 }
 

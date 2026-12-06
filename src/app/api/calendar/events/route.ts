@@ -44,6 +44,39 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ events: listCalendarEvents() }, { status: 201 });
 }
 
+export async function PATCH(req: NextRequest) {
+  ensureDbInitialized();
+  const body = (await req.json()) as {
+    id?: string;
+    startAt?: string;
+    endAt?: string;
+    title?: string;
+    sourceId?: string;
+  };
+  if (!body.id) {
+    return NextResponse.json({ error: "Event id is required" }, { status: 400 });
+  }
+  const existing = db
+    .select()
+    .from(calendarEvents)
+    .where(eq(calendarEvents.id, body.id))
+    .get();
+  if (!existing) {
+    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+  }
+  db.update(calendarEvents)
+    .set({
+      startAt: body.startAt ?? existing.startAt,
+      endAt: body.endAt ?? existing.endAt,
+      title: body.title?.trim() || existing.title,
+      sourceId: body.sourceId ?? existing.sourceId,
+    })
+    .where(eq(calendarEvents.id, body.id))
+    .run();
+
+  return NextResponse.json({ events: listCalendarEvents() });
+}
+
 export async function DELETE(req: NextRequest) {
   ensureDbInitialized();
   const id = req.nextUrl.searchParams.get("id");

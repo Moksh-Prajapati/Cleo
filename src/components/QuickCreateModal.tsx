@@ -4,7 +4,15 @@ import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useCleo } from "./CleoContext";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS } from "./TaskBadges";
+import { toLocalDateKey, toLocalDateTimeInput } from "@/lib/cleo-logic";
 import type { TaskPriority, TaskStatus } from "@/types/cleo";
+
+function addMinutesLocal(iso: string, minutes: number): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setMinutes(d.getMinutes() + minutes);
+  return toLocalDateTimeInput(d);
+}
 
 export function QuickCreateModal() {
   const { quickCreateOpen, quickCreateDefaults, closeQuickCreate, createTask, projects } =
@@ -17,8 +25,6 @@ export function QuickCreateModal() {
   const [projectId, setProjectId] = useState<string>("");
   const [startAt, setStartAt] = useState("");
   const [dueAt, setDueAt] = useState("");
-  const [scheduledStart, setScheduledStart] = useState("");
-  const [scheduledEnd, setScheduledEnd] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -31,12 +37,16 @@ export function QuickCreateModal() {
     setProjectId(quickCreateDefaults.projectId ?? "");
     setStartAt(quickCreateDefaults.startAt ?? "");
     setDueAt(quickCreateDefaults.dueAt ?? "");
-    setScheduledStart(quickCreateDefaults.scheduledStart ?? "");
-    setScheduledEnd(quickCreateDefaults.scheduledEnd ?? "");
     setTagsInput((quickCreateDefaults.tags ?? []).join(", "));
   }, [quickCreateOpen, quickCreateDefaults]);
 
   if (!quickCreateOpen) return null;
+
+  function applyDuration(minutes: number) {
+    const base = startAt || `${toLocalDateKey(new Date())}T10:00`;
+    setStartAt(base);
+    setDueAt(addMinutesLocal(base, minutes));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -51,8 +61,6 @@ export function QuickCreateModal() {
         projectId: projectId || null,
         startAt: startAt || null,
         dueAt: dueAt || null,
-        scheduledStart: scheduledStart || null,
-        scheduledEnd: scheduledEnd || null,
         tags: tagsInput
           .split(",")
           .map((t) => t.trim())
@@ -149,53 +157,44 @@ export function QuickCreateModal() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-[11px] text-[#656c7c]">
-                Start Time (optional)
-              </label>
-              <input
-                type="datetime-local"
-                value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
-                className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2.5 py-1.5 text-xs text-[#eef0f4]"
-              />
+          <div className="space-y-2 rounded-lg border border-[#232632] bg-[#0e1016] p-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-[#656c7c]">
+                  Start Time (shows on Calendar)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(e) => setStartAt(e.target.value)}
+                  className="w-full rounded-md border border-[#232632] bg-[#14161e] px-2.5 py-1.5 text-xs text-[#eef0f4]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-[#656c7c]">
+                  Completion / End Time
+                </label>
+                <input
+                  type="datetime-local"
+                  value={dueAt}
+                  onChange={(e) => setDueAt(e.target.value)}
+                  className="w-full rounded-md border border-[#232632] bg-[#14161e] px-2.5 py-1.5 text-xs text-[#eef0f4]"
+                />
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-[#656c7c]">
-                Completion / Due Time (optional)
-              </label>
-              <input
-                type="datetime-local"
-                value={dueAt}
-                onChange={(e) => setDueAt(e.target.value)}
-                className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2.5 py-1.5 text-xs text-[#eef0f4]"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-[11px] text-[#656c7c]">
-                Calendar Block Start (optional)
-              </label>
-              <input
-                type="datetime-local"
-                value={scheduledStart}
-                onChange={(e) => setScheduledStart(e.target.value)}
-                className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2.5 py-1.5 text-xs text-[#eef0f4]"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-[#656c7c]">
-                Calendar Block End (optional)
-              </label>
-              <input
-                type="datetime-local"
-                value={scheduledEnd}
-                onChange={(e) => setScheduledEnd(e.target.value)}
-                className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-2.5 py-1.5 text-xs text-[#eef0f4]"
-              />
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#656c7c]">
+              <span>Duration:</span>
+              {[30, 60, 90, 120].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => applyDuration(mins)}
+                  className="rounded border border-[#232632] bg-[#14161e] px-2 py-0.5 text-[11px] text-[#9aa0ae] hover:border-[#5e6ad2] hover:text-[#eef0f4]"
+                >
+                  {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -214,7 +213,7 @@ export function QuickCreateModal() {
 
           <div className="flex items-center justify-between pt-2">
             <span className="text-[11px] text-[#656c7c]">
-              Syncs to Inbox and matching Today / Next 7 Days / Project views
+              Syncs to Inbox, Today, Next 7 Days, Calendar & Projects
             </span>
             <div className="flex gap-2">
               <button
