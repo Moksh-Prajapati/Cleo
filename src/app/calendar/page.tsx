@@ -3,10 +3,13 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   Calendar as CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   X,
 } from "lucide-react";
@@ -122,6 +125,8 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<"day" | "week">("week");
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [expandedDayKey, setExpandedDayKey] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [categoriesCollapsed, setCategoriesCollapsed] = useState(false);
   const dragPayloadRef = useRef<DragPayload | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [newEventOpen, setNewEventOpen] = useState(false);
@@ -265,44 +270,60 @@ export default function CalendarPage() {
 
   return (
     <div className="flex h-full overflow-hidden">
-      <aside className="flex w-72 shrink-0 flex-col border-r border-[#232632] bg-[#0e1015] p-4">
-        <div className="mb-5">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#9aa0ae]">
-              Calendar Categories
-            </span>
-            <button
-              type="button"
-              onClick={() => setNewEventOpen(true)}
-              className="rounded border border-[#232632] px-1.5 py-0.5 text-[11px] text-[#9aa0ae] hover:text-[#eef0f4]"
-            >
-              + Event
-            </button>
-          </div>
-          <div className="space-y-1.5">
-            {calendarSources.map((src) => (
-              <label
-                key={src.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-[#eef0f4] hover:bg-[#161820]"
+      {!sidebarCollapsed && (
+        <aside className="flex w-72 shrink-0 flex-col border-r border-[#232632] bg-[#0e1015] p-4">
+          <div className="mb-4">
+            <div className="mb-2 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setCategoriesCollapsed((c) => !c)}
+                className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#9aa0ae] hover:text-[#eef0f4]"
               >
-                <input
-                  type="checkbox"
-                  checked={src.isVisible}
-                  onChange={(e) => void toggleSourceVisibility(src.id, e.target.checked)}
-                  className="accent-[#5e6ad2]"
-                />
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: src.color }}
-                />
-                <span className="truncate">{src.name}</span>
-              </label>
-            ))}
+                {categoriesCollapsed ? (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>Calendar Categories</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewEventOpen(true)}
+                className="rounded border border-[#232632] px-1.5 py-0.5 text-[11px] text-[#9aa0ae] hover:text-[#eef0f4]"
+              >
+                + Event
+              </button>
+            </div>
+            {!categoriesCollapsed && (
+              <>
+                <div className="space-y-1.5">
+                  {calendarSources.map((src) => (
+                    <label
+                      key={src.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-[#eef0f4] hover:bg-[#161820]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={src.isVisible}
+                        onChange={(e) =>
+                          void toggleSourceVisibility(src.id, e.target.checked)
+                        }
+                        className="accent-[#5e6ad2]"
+                      />
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: src.color }}
+                      />
+                      <span className="truncate">{src.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-[#656c7c]">
+                  Uncheck <strong>Holidays</strong> or any category to hide those events.
+                </p>
+              </>
+            )}
           </div>
-          <p className="mt-2 text-[11px] text-[#656c7c]">
-            Uncheck <strong>Holidays</strong> or any category to hide those events.
-          </p>
-        </div>
 
         <div className="flex min-h-0 flex-1 flex-col border-t border-[#232632] pt-4">
           <div className="mb-2 flex items-center justify-between">
@@ -360,12 +381,25 @@ export default function CalendarPage() {
               </div>
             ))}
           </div>
-        </div>
-      </aside>
+          </div>
+        </aside>
+      )}
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232632] px-6 py-3.5">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? "Show calendar sidebar" : "Collapse calendar sidebar"}
+              className="rounded border border-[#232632] p-1.5 text-[#9aa0ae] hover:bg-[#161820] hover:text-[#eef0f4]"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
             <CalendarIcon className="h-5 w-5 text-indigo-400" />
             <h1 className="text-lg font-semibold tracking-tight">Calendar</h1>
           </div>
