@@ -19,6 +19,7 @@ import { useCleo } from "./CleoContext";
 import { isTaskOverdue } from "@/lib/cleo-logic";
 import { CommandPalette } from "./CommandPalette";
 import { QuickCreateModal } from "./QuickCreateModal";
+import { TaskDetailDrawer } from "./TaskDetailDrawer";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -153,6 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main className="flex-1 overflow-y-auto bg-[#0b0c10]">{children}</main>
+      <TaskDetailDrawer />
       <CommandPalette />
       <QuickCreateModal />
     </div>

@@ -40,7 +40,10 @@ interface CleoContextValue {
   quickCreateOpen: boolean;
   quickCreateDefaults: Partial<CreateTaskInput>;
   commandOpen: boolean;
+  selectedTaskId: string | null;
   setCommandOpen: (open: boolean) => void;
+  openTaskDetail: (taskId: string) => void;
+  closeTaskDetail: () => void;
   openQuickCreate: (defaults?: Partial<CreateTaskInput>) => void;
   closeQuickCreate: () => void;
   refreshAll: () => Promise<void>;
@@ -63,6 +66,7 @@ export function CleoProvider({ children }: { children: React.ReactNode }) {
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateDefaults, setQuickCreateDefaults] = useState<Partial<CreateTaskInput>>({});
   const [commandOpen, setCommandOpen] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const refreshAll = useCallback(async () => {
     const [tRes, pRes, tagRes, srcRes, evtRes, syncRes] = await Promise.all([
@@ -101,6 +105,9 @@ export function CleoProvider({ children }: { children: React.ReactNode }) {
         setCommandOpen((prev) => !prev);
         return;
       }
+      if (e.key === "Escape") {
+        setSelectedTaskId(null);
+      }
       if (!isInput && e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setQuickCreateDefaults({});
@@ -109,6 +116,14 @@ export function CleoProvider({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const openTaskDetail = useCallback((taskId: string) => {
+    setSelectedTaskId(taskId);
+  }, []);
+
+  const closeTaskDetail = useCallback(() => {
+    setSelectedTaskId(null);
   }, []);
 
   const openQuickCreate = useCallback((defaults: Partial<CreateTaskInput> = {}) => {
@@ -164,6 +179,7 @@ export function CleoProvider({ children }: { children: React.ReactNode }) {
 
   const deleteTask = useCallback(
     async (id: string) => {
+      setSelectedTaskId((cur) => (cur === id ? null : cur));
       setTasks((prev) => prev.filter((t) => t.id !== id));
       await fetch(`/api/tasks/${id}`, { method: "DELETE" });
       await refreshAll();
@@ -199,7 +215,10 @@ export function CleoProvider({ children }: { children: React.ReactNode }) {
         quickCreateOpen,
         quickCreateDefaults,
         commandOpen,
+        selectedTaskId,
         setCommandOpen,
+        openTaskDetail,
+        closeTaskDetail,
         openQuickCreate,
         closeQuickCreate,
         refreshAll,

@@ -28,16 +28,23 @@ export function TaskRow({
   task: TaskDTO;
   onQuickSchedule?: (task: TaskDTO) => void;
 }) {
-  const { updateTask, deleteTask } = useCleo();
+  const { updateTask, deleteTask, openTaskDetail, selectedTaskId } = useCleo();
   const overdue = isTaskOverdue(task);
+  const isSelected = selectedTaskId === task.id;
 
-  function cycleDone() {
+  function cycleDone(e: React.MouseEvent) {
+    e.stopPropagation();
     const next: TaskStatus = task.status === "done" ? "todo" : "done";
     void updateTask({ id: task.id, status: next });
   }
 
   return (
-    <div className="group flex flex-wrap items-center gap-3 border-b border-[#1c1f29] px-4 py-2.5 text-sm transition-colors hover:bg-[#141720]">
+    <div
+      onClick={() => openTaskDetail(task.id)}
+      className={`group flex cursor-pointer flex-wrap items-center gap-3 border-b border-[#1c1f29] px-4 py-2.5 text-sm transition-colors ${
+        isSelected ? "bg-[#191d2d]" : "hover:bg-[#141720]"
+      }`}
+    >
       <button
         type="button"
         onClick={cycleDone}
@@ -49,6 +56,7 @@ export function TaskRow({
 
       <select
         value={task.status}
+        onClick={(e) => e.stopPropagation()}
         onChange={(e) =>
           void updateTask({ id: task.id, status: e.target.value as TaskStatus })
         }
@@ -76,6 +84,7 @@ export function TaskRow({
           {task.projectName && task.projectSlug && (
             <Link
               href={`/projects/${task.projectSlug}`}
+              onClick={(e) => e.stopPropagation()}
               className="inline-flex items-center gap-1.5 rounded bg-[#1a1d27] px-1.5 py-0.5 text-[11px] text-[#9aa0ae] hover:text-[#eef0f4]"
             >
               <span
@@ -123,7 +132,10 @@ export function TaskRow({
         {onQuickSchedule && (
           <button
             type="button"
-            onClick={() => onQuickSchedule(task)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickSchedule(task);
+            }}
             title="Time-block on Calendar"
             className="rounded p-1 text-[#656c7c] opacity-0 transition-opacity hover:bg-[#1d2029] hover:text-indigo-400 group-hover:opacity-100"
           >
@@ -133,7 +145,10 @@ export function TaskRow({
 
         <button
           type="button"
-          onClick={() => void deleteTask(task.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            void deleteTask(task.id);
+          }}
           title="Delete task"
           className="rounded p-1 text-[#656c7c] opacity-0 transition-opacity hover:bg-[#1d2029] hover:text-red-400 group-hover:opacity-100"
         >

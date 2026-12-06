@@ -4,16 +4,41 @@ import React, { useMemo, useState } from "react";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Plus, X } from "lucide-react";
 import { useCleo } from "@/components/CleoContext";
 import { extractDateKey, toLocalDateKey } from "@/lib/cleo-logic";
+import {
+  CALENDAR_END_HOUR,
+  CALENDAR_START_HOUR,
+  HOUR_HEIGHT_PX,
+  formatMinutesAsHHmm,
+  layoutDayItems,
+  parseMinutesOfDay,
+} from "@/lib/calendar-layout";
 import type { TaskDTO } from "@/types/cleo";
 
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 7); // 07:00 - 23:00
+const HOURS = Array.from(
+  { length: CALENDAR_END_HOUR - CALENDAR_START_HOUR },
+  (_, i) => i + CALENDAR_START_HOUR
+);
 
-function getHourFromIso(iso: string | null): number | null {
-  if (!iso) return null;
-  const match = iso.match(/T(\d{2}):(\d{2})/);
-  if (!match) return null;
-  return Number(match[1]);
-}
+type GridItem =
+  | {
+      kind: "event";
+      id: string;
+      title: string;
+      subtitle: string;
+      color: string;
+      startAt: string;
+      endAt: string;
+    }
+  | {
+      kind: "task";
+      id: string;
+      task: TaskDTO;
+      title: string;
+      subtitle: string;
+      color: string;
+      startAt: string;
+      endAt: string;
+    };
 
 export default function CalendarPage() {
   const {
@@ -22,6 +47,8 @@ export default function CalendarPage() {
     calendarEvents,
     toggleSourceVisibility,
     updateTask,
+    openTaskDetail,
+    selectedTaskId,
     refreshAll,
   } = useCleo();
 
@@ -79,13 +106,25 @@ export default function CalendarPage() {
     setAnchorDate(next);
   }
 
-  async function scheduleTaskOnSlot(taskId: string, dayKey: string, hour: number) {
-    const hh = String(hour).padStart(2, "0");
-    const endHh = String(Math.min(hour + 1, 23)).padStart(2, "0");
+  async function scheduleTaskAtMinutes(taskId: string, dayKey: string, startMin: number) {
+    const existing = tasks.find((t) => t.id === taskId);
+    const prevStart = parseMinutesOfDay(existing?.scheduledStart);
+    const prevEnd = parseMinutesOfDay(existing?.scheduledEnd);
+    const duration =
+      prevStart !== null && prevEnd !== null && prevEnd > prevStart
+        ? prevEnd - prevStart
+        : 60;
+
+    const clampedStart = Math.max(
+      CALENDAR_START_HOUR * 60,
+      Math.min(CALENDAR_END_HOUR * 60 - 15, startMin)
+    );
+    const clampedEnd = Math.min(CALENDAR_END_HOUR * 60, clampedStart + duration);
+
     await updateTask({
       id: taskId,
-      scheduledStart: `${dayKey}T${hh}:00`,
-      scheduledEnd: `${dayKey}T${endHh}:00`,
+      scheduledStart: `${dayKey}T${formatMinutesAsHHmm(clampedStart)}`,
+      scheduledEnd: `${dayKey}T${formatMinutesAsHHmm(clampedEnd)}`,
     });
   }
 
@@ -109,10 +148,7 @@ export default function CalendarPage() {
     }
   }
 
-  async function handleQuickBlock(task: TaskDTO) {
-    const dayKey = days[0] ?? toLocalDateKey(new Date());
-    await scheduleTaskOnSlot(task.id, dayKey, 15);
-  }
+  const gridTotalHeight = HOURS.length * HOUR_HEIGHT_PX;
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -158,7 +194,7 @@ export default function CalendarPage() {
         <div className="flex min-h-0 flex-1 flex-col border-t border-[#232632] pt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#9aa0ae]">
-              Drag to Time-Block
+              Tasks (Drag or Click)
             </span>
             <span className="text-[11px] text-[#656c7c]">{openTasks.length}</span>
           </div>
@@ -167,23 +203,32 @@ export default function CalendarPage() {
               <div
                 key={task.id}
                 draggable
+                onClick={() => openTaskDetail(task.id)}
                 onDragStart={() => setDraggedTaskId(task.id)}
                 onDragEnd={() => setDraggedTaskId(null)}
-                className="cursor-grab rounded-lg border border-[#232632] bg-[#141720] p-2.5 text-xs hover:border-[#2f3344] active:cursor-grabbing"
+                className={`cursor-pointer rounded-lg border p-2.5 text-xs transition-colors ${
+                  selectedTaskId === task.id
+                    ? "border-[#5e6ad2] bg-[#191d2d]"
+                    : "border-[#232632] bg-[#141720] hover:border-[#2f3344]"
+                }`}
               >
                 <div className="font-medium text-[#eef0f4]">{task.title}</div>
                 <div className="mt-1 flex items-center justify-between text-[10px] text-[#656c7c]">
                   <span>
                     {task.scheduledStart
-                      ? `Blocked: ${task.scheduledStart.replace("T", " ")}`
+                      ? `${task.scheduledStart.replace("T", " ")}`
                       : "Drag onto a slot"}
                   </span>
                   <button
                     type="button"
-                    onClick={() => void handleQuickBlock(task)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const dayKey = days[0] ?? toLocalDateKey(new Date());
+                      void scheduleTaskAtMinutes(task.id, dayKey, 15 * 60);
+                    }}
                     className="text-indigo-400 hover:underline"
                   >
-                    3 PM
+                    + 15:00
                   </button>
                 </div>
               </div>
@@ -248,105 +293,188 @@ export default function CalendarPage() {
         </header>
 
         <div className="flex-1 overflow-auto">
-          <div
-            className="grid min-w-[720px]"
-            style={{
-              gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
-            }}
-          >
-            <div className="sticky top-0 z-10 border-b border-r border-[#232632] bg-[#111318] p-2 text-[11px] text-[#656c7c]">
-              Time
-            </div>
-            {days.map((dayKey) => (
-              <div
-                key={dayKey}
-                className="sticky top-0 z-10 border-b border-r border-[#232632] bg-[#111318] px-3 py-2 text-xs font-medium text-[#eef0f4]"
-              >
-                {new Date(`${dayKey}T12:00:00`).toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
+          <div className="min-w-[680px]">
+            {/* Sticky Day Header Row */}
+            <div
+              className="sticky top-0 z-20 grid border-b border-[#232632] bg-[#111318]"
+              style={{
+                gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
+              }}
+            >
+              <div className="border-r border-[#232632] p-2 text-[11px] text-[#656c7c]">
+                Time
               </div>
-            ))}
-
-            {HOURS.map((hour) => (
-              <React.Fragment key={hour}>
-                <div className="border-b border-r border-[#1c1f29] px-2 py-3 text-right text-[11px] text-[#656c7c]">
-                  {String(hour).padStart(2, "0")}:00
+              {days.map((dayKey) => (
+                <div
+                  key={dayKey}
+                  className="border-r border-[#232632] px-3 py-2 text-xs font-medium text-[#eef0f4]"
+                >
+                  {new Date(`${dayKey}T12:00:00`).toLocaleDateString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                  })}
                 </div>
-                {days.map((dayKey) => {
-                  const slotBlocks = timeBlockedTasks.filter(
-                    (t) =>
-                      extractDateKey(t.scheduledStart) === dayKey &&
-                      getHourFromIso(t.scheduledStart) === hour
-                  );
-                  const slotEvents = visibleEvents.filter(
-                    (e) =>
-                      extractDateKey(e.startAt) === dayKey &&
-                      getHourFromIso(e.startAt) === hour
-                  );
+              ))}
+            </div>
 
-                  return (
-                    <div
-                      key={`${dayKey}-${hour}`}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (draggedTaskId) {
-                          void scheduleTaskOnSlot(draggedTaskId, dayKey, hour);
-                          setDraggedTaskId(null);
-                        }
-                      }}
-                      className="min-h-14 space-y-1 border-b border-r border-[#1c1f29] p-1 transition-colors hover:bg-[#141720]"
-                    >
-                      {slotEvents.map((evt) => (
+            {/* Proportional Time Grid */}
+            <div
+              className="grid"
+              style={{
+                gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {/* Timestamp gutter */}
+              <div className="border-r border-[#232632] bg-[#0b0c10]">
+                {HOURS.map((hour) => (
+                  <div
+                    key={hour}
+                    style={{ height: HOUR_HEIGHT_PX }}
+                    className="border-b border-[#1c1f29] px-2 pt-1 text-right text-[11px] text-[#656c7c]"
+                  >
+                    {String(hour).padStart(2, "0")}:00
+                  </div>
+                ))}
+              </div>
+
+              {/* Day Columns with Proportional Overlapping Blocks */}
+              {days.map((dayKey) => {
+                const dayItems: GridItem[] = [
+                  ...visibleEvents
+                    .filter((e) => extractDateKey(e.startAt) === dayKey)
+                    .map((e) => ({
+                      kind: "event" as const,
+                      id: e.id,
+                      title: e.title,
+                      subtitle: e.sourceName ?? "Event",
+                      color: e.sourceColor ?? "#10b981",
+                      startAt: e.startAt,
+                      endAt: e.endAt,
+                    })),
+                  ...timeBlockedTasks
+                    .filter((t) => extractDateKey(t.scheduledStart) === dayKey)
+                    .map((t) => {
+                      const startAt = t.scheduledStart!;
+                      const startMins = parseMinutesOfDay(startAt) ?? 9 * 60;
+                      const endAt =
+                        t.scheduledEnd ??
+                        `${dayKey}T${formatMinutesAsHHmm(startMins + 60)}`;
+                      return {
+                        kind: "task" as const,
+                        id: t.id,
+                        task: t,
+                        title: t.title,
+                        subtitle: `${formatMinutesAsHHmm(startMins)} – ${formatMinutesAsHHmm(
+                          parseMinutesOfDay(endAt) ?? startMins + 60
+                        )}`,
+                        color: t.projectColor ?? "#5e6ad2",
+                        startAt,
+                        endAt,
+                      };
+                    }),
+                ];
+
+                const laidOut = layoutDayItems(dayItems);
+
+                return (
+                  <div
+                    key={dayKey}
+                    style={{ height: gridTotalHeight }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      if (!draggedTaskId) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const offsetY = Math.max(0, e.clientY - rect.top);
+                      const rawMinutes =
+                        CALENDAR_START_HOUR * 60 + (offsetY / HOUR_HEIGHT_PX) * 60;
+                      const snapped = Math.round(rawMinutes / 15) * 15;
+                      void scheduleTaskAtMinutes(draggedTaskId, dayKey, snapped);
+                      setDraggedTaskId(null);
+                    }}
+                    className="relative border-r border-[#1c1f29]"
+                  >
+                    {/* Background hour & half-hour lines */}
+                    {HOURS.map((hour) => (
+                      <div
+                        key={hour}
+                        style={{ height: HOUR_HEIGHT_PX }}
+                        className="border-b border-[#1c1f29]"
+                      >
+                        <div className="h-1/2 border-b border-dashed border-[#151822]" />
+                      </div>
+                    ))}
+
+                    {/* Overlapping proportional blocks */}
+                    {laidOut.map((pos) => {
+                      const { item, topPx, heightPx, column, totalColumns } = pos;
+                      const widthPct = 100 / totalColumns;
+                      const leftPct = column * widthPct;
+                      const isSelected = item.kind === "task" && selectedTaskId === item.id;
+
+                      return (
                         <div
-                          key={evt.id}
-                          className="rounded px-2 py-1 text-[11px] font-medium"
-                          style={{
-                            backgroundColor: `${evt.sourceColor ?? "#10b981"}25`,
-                            borderLeft: `3px solid ${evt.sourceColor ?? "#10b981"}`,
+                          key={`${item.kind}-${item.id}`}
+                          draggable={item.kind === "task"}
+                          onDragStart={() => {
+                            if (item.kind === "task") setDraggedTaskId(item.id);
                           }}
+                          onClick={() => {
+                            if (item.kind === "task") openTaskDetail(item.id);
+                          }}
+                          style={{
+                            top: topPx + 1,
+                            height: heightPx - 2,
+                            left: `calc(${leftPct}% + 2px)`,
+                            width: `calc(${widthPct}% - 4px)`,
+                            backgroundColor: `${item.color}28`,
+                            borderLeft: `3px solid ${item.color}`,
+                          }}
+                          className={`absolute z-10 overflow-hidden rounded-md border px-2 py-1 text-[11px] shadow-xs transition-all ${
+                            item.kind === "task" ? "cursor-pointer" : ""
+                          } ${
+                            isSelected
+                              ? "border-indigo-300 ring-1 ring-indigo-400"
+                              : "border-white/10 hover:border-white/25"
+                          }`}
                         >
-                          <div className="truncate text-[#eef0f4]">{evt.title}</div>
-                          <div className="text-[10px] text-[#9aa0ae]">{evt.sourceName}</div>
-                        </div>
-                      ))}
-
-                      {slotBlocks.map((task) => (
-                        <div
-                          key={task.id}
-                          draggable
-                          onDragStart={() => setDraggedTaskId(task.id)}
-                          className="cursor-grab rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-[11px]"
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 truncate font-medium text-indigo-200">
-                              <Clock className="h-3 w-3 shrink-0" />
-                              {task.title}
+                          <div className="flex items-start justify-between gap-1">
+                            <span className="inline-flex items-center gap-1 truncate font-medium text-[#eef0f4]">
+                              {item.kind === "task" && (
+                                <Clock className="h-3 w-3 shrink-0 text-indigo-300" />
+                              )}
+                              <span className="truncate">{item.title}</span>
                             </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void updateTask({
-                                  id: task.id,
-                                  scheduledStart: null,
-                                  scheduledEnd: null,
-                                })
-                              }
-                              title="Unschedule block"
-                              className="text-indigo-300 hover:text-white"
-                            >
-                              ×
-                            </button>
+                            {item.kind === "task" && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void updateTask({
+                                    id: item.id,
+                                    scheduledStart: null,
+                                    scheduledEnd: null,
+                                  });
+                                }}
+                                title="Unschedule block"
+                                className="shrink-0 text-[#9aa0ae] hover:text-white"
+                              >
+                                ×
+                              </button>
+                            )}
                           </div>
+                          {heightPx >= 34 && (
+                            <div className="truncate text-[10px] text-[#c4c8d4]">
+                              {item.subtitle}
+                            </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </React.Fragment>
-            ))}
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

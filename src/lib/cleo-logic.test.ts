@@ -6,6 +6,7 @@ import {
   isTaskInTodayMain,
   isTaskOverdue,
 } from "./cleo-logic";
+import { HOUR_HEIGHT_PX, layoutDayItems } from "./calendar-layout";
 import type { TaskDTO } from "@/types/cleo";
 
 function makeTask(overrides: Partial<TaskDTO> = {}): TaskDTO {
@@ -77,5 +78,16 @@ describe("cleo-logic", () => {
         { status: "canceled" },
       ])
     ).toEqual({ totalTasks: 3, completedTasks: 1, progress: 33 });
+  });
+
+  it("positions 10:30-13:45 calendar blocks proportionally and packs overlaps", () => {
+    const laid = layoutDayItems([
+      { id: "a", startAt: "2026-12-06T10:30", endAt: "2026-12-06T13:45" },
+      { id: "b", startAt: "2026-12-06T11:00", endAt: "2026-12-06T12:00" },
+    ]);
+    expect(laid[0].topPx).toBe(4.5 * HOUR_HEIGHT_PX);
+    expect(laid[0].heightPx).toBe(3.25 * HOUR_HEIGHT_PX);
+    expect(laid[0].totalColumns).toBe(2);
+    expect(laid[1].column).toBe(1);
   });
 });

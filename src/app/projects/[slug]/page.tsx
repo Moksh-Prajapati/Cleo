@@ -11,7 +11,15 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
-import { DndContext, type DragEndEvent, useDraggable, useDroppable } from "@dnd-kit/core";
+import {
+  DndContext,
+  type DragEndEvent,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
 import { useCleo } from "@/components/CleoContext";
 import { TaskRow } from "@/components/TaskRow";
 import { PriorityBadge, StatusIcon } from "@/components/TaskBadges";
@@ -31,7 +39,15 @@ const BOARD_COLUMNS: Array<{ status: TaskStatus; label: string }> = [
   { status: "done", label: "Done" },
 ];
 
-function DraggableBoardCard({ task }: { task: TaskDTO }) {
+function DraggableBoardCard({
+  task,
+  isSelected,
+  onSelect,
+}: {
+  task: TaskDTO;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
   const { attributes, listeners, setNodeRef, transform } = useDraggable({
     id: task.id,
   });
@@ -45,7 +61,12 @@ function DraggableBoardCard({ task }: { task: TaskDTO }) {
       style={style}
       {...listeners}
       {...attributes}
-      className="cursor-grab rounded-lg border border-[#232632] bg-[#161820] p-3 shadow-xs hover:border-[#2f3344] active:cursor-grabbing"
+      onClick={onSelect}
+      className={`cursor-pointer rounded-lg border p-3 shadow-xs transition-colors ${
+        isSelected
+          ? "border-[#5e6ad2] bg-[#191d2d]"
+          : "border-[#232632] bg-[#161820] hover:border-[#2f3344]"
+      }`}
     >
       <div className="flex items-start gap-2">
         <StatusIcon status={task.status} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -73,10 +94,14 @@ function DroppableBoardColumn({
   status,
   label,
   tasks,
+  selectedTaskId,
+  onSelectTask,
 }: {
   status: TaskStatus;
   label: string;
   tasks: TaskDTO[];
+  selectedTaskId: string | null;
+  onSelectTask: (id: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   return (
@@ -97,7 +122,12 @@ function DroppableBoardColumn({
       </div>
       <div className="space-y-2">
         {tasks.map((t) => (
-          <DraggableBoardCard key={t.id} task={t} />
+          <DraggableBoardCard
+            key={t.id}
+            task={t}
+            isSelected={selectedTaskId === t.id}
+            onSelect={() => onSelectTask(t.id)}
+          />
         ))}
       </div>
     </div>
@@ -110,7 +140,17 @@ export default function ProjectDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
-  const { tasks: globalTasks, openQuickCreate, updateTask, refreshAll } = useCleo();
+  const {
+    tasks: globalTasks,
+    openQuickCreate,
+    updateTask,
+    refreshAll,
+    openTaskDetail,
+    selectedTaskId,
+  } = useCleo();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  );
 
   const [project, setProject] = useState<ProjectDTO | null>(null);
   const [updates, setUpdates] = useState<ProjectUpdateDTO[]>([]);
@@ -318,7 +358,7 @@ export default function ProjectDetailPage({
               )}
             </div>
           ) : (
-            <DndContext onDragEnd={handleDragEnd}>
+            <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {BOARD_COLUMNS.map((col) => (
                   <DroppableBoardColumn
@@ -326,6 +366,8 @@ export default function ProjectDetailPage({
                     status={col.status}
                     label={col.label}
                     tasks={projectTasks.filter((t) => t.status === col.status)}
+                    selectedTaskId={selectedTaskId}
+                    onSelectTask={openTaskDetail}
                   />
                 ))}
               </div>
