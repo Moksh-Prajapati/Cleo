@@ -1,0 +1,104 @@
+"use client";
+
+import React, { useState } from "react";
+import { X } from "lucide-react";
+import type { TaskDTO } from "@/types/cleo";
+import { useCleo } from "./CleoContext";
+import { toLocalDateKey } from "@/lib/cleo-logic";
+
+export function TimeBlockDialog({
+  task,
+  onClose,
+}: {
+  task: TaskDTO | null;
+  onClose: () => void;
+}) {
+  const { updateTask } = useCleo();
+  const today = toLocalDateKey(new Date());
+  const defaultStart = task?.scheduledStart ?? `${today}T14:00`;
+  const defaultEnd = task?.scheduledEnd ?? `${today}T15:00`;
+
+  const [start, setStart] = useState(defaultStart);
+  const [end, setEnd] = useState(defaultEnd);
+  const [saving, setSaving] = useState(false);
+
+  if (!task) return null;
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!task) return;
+    setSaving(true);
+    try {
+      await updateTask({
+        id: task.id,
+        scheduledStart: start || null,
+        scheduledEnd: end || null,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-[#2a2e3d] bg-[#14161e] p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-medium text-[#eef0f4]">Time-Block on Calendar</h3>
+          <button
+            onClick={onClose}
+            className="rounded p-1 text-[#656c7c] hover:bg-[#1d2029] hover:text-[#eef0f4]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="mb-4 text-xs text-[#9aa0ae]">{task.title}</p>
+
+        <form onSubmit={handleSave} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-[11px] text-[#656c7c]">Block Start</label>
+            <input
+              type="datetime-local"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+              required
+              className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-3 py-1.5 text-xs text-[#eef0f4]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-[#656c7c]">Block End</label>
+            <input
+              type="datetime-local"
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+              required
+              className="w-full rounded-md border border-[#232632] bg-[#0e1016] px-3 py-1.5 text-xs text-[#eef0f4]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-[#232632] px-3 py-1.5 text-xs text-[#9aa0ae]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-md bg-[#5e6ad2] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#6e7ae2]"
+            >
+              {saving ? "Saving..." : "Save Time Block"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

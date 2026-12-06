@@ -1,0 +1,9 @@
+node_modules
+.next
+out
+build
+cleo.db
+cleo.db-wal
+cleo.db-shm
+.env*.local
+next-env.d.ts
